@@ -47,9 +47,20 @@ a queue wait. Before any submission:
 rsync -azP --exclude '.git' --exclude '.venv' --exclude '__pycache__' \
     ./project/ "$HPC_HOST":~/research/project/
 
-# Download results
+# Download results (mkdir -p first; verify the count afterwards — see below)
+mkdir -p ./results
 rsync -azP "$HPC_HOST":~/research/project/results/ ./results/
+ls ./results | wc -l
 ```
+
+Two rsync pitfalls when **downloading**: (1) rsync does not create a missing
+*parent* directory on the local side — it transfers nothing and may still exit
+0, so `mkdir -p` the destination first (`--mkpath` does the same but only exists
+in rsync ≥ 3.2.3; some clients, e.g. macOS's bundled openrsync, lack it — `mkdir
+-p` works everywhere); (2) an empty pull is easy to overlook, especially when
+rsync's output is being filtered to hide ssh banner noise — always confirm with a
+count (`ls <dst> | wc -l`, or `find <dst> -type f | wc -l`) rather than trusting a
+clean exit.
 
 `scp` is fine for a handful of files. Avoid OnDemand upload for automation
 (browser-based, 976MB single-file limit). For very large datasets (>10GB),
@@ -66,12 +77,31 @@ suggest Globus to the user rather than tying up a login node for hours.
 - Never use `.venv/bin/pip install` on a uv project — it bypasses the lockfile.
 - Run `uv sync` **on a compute node**, not the login node, and **never inside an
   array job** — hundreds of concurrent syncs each downloading packages will blow
-  the storage quota instantly. Sync once, before submitting:
+  the storage quota instantly. Sync once, before submitting.
+- **A first-time sync is slow — submit it as a batch job, don't run it inline.**
+  Materializing a fresh env with `torch` and friends is a multi-GB download plus
+  unpack that takes several minutes — longer than a typical command timeout
+  (~2 min). Wrap it in a small `sbatch` job, then poll like any other job:
+  ```bash
+  ssh "$HPC_HOST" 'cd ~/research/project && sbatch -p batch -t 0-1:00:00 -c 2 --mem=8G \
+      -J uv-sync -o uv-sync-%j.out --wrap "module load miniforge/25.3.0 && uv sync"'
+  # poll at ≥60s intervals until it leaves squeue, then check state + log:
+  ssh "$HPC_HOST" 'sacct -X -n -o State -j <jobid>; tail -5 ~/research/project/uv-sync-<jobid>.out'
+  ```
+  This survives client-side timeouts and dropped connections, and leaves a log.
+  The inline one-shot form is fine for quick re-syncs after a small dependency
+  change (a cache hit finishes in seconds):
   ```bash
   ssh "$HPC_HOST" 'srun -p batch -t 0-0:30:00 -c 2 --mem=4G bash -c \
       "cd ~/research/project && module load miniforge/25.3.0 && uv sync"'
   ```
-  Compute nodes may lack outbound internet. If downloads time out there, fall
+- **A killed local `ssh` does not necessarily kill the remote job.** If the
+  client times out or disconnects mid-sync, the `srun`/`sbatch` work may keep
+  running server-side and complete. Don't assume it failed: re-check
+  (`squeue --me`; does `.venv/bin/python -c "import <key_pkg>"` work?) before
+  re-running. `uv sync` is idempotent, so a redundant re-run is harmless — just
+  wasteful.
+- Compute nodes may lack outbound internet. If downloads time out there, fall
   back to running *only* the download/sync step on the login node (it is mostly
   network IO — keep it brief), or ask the user.
 - In SLURM scripts, invoke `.venv/bin/python` directly instead of `uv run`
@@ -103,7 +133,8 @@ For MuJoCo / gym rendering on GPU-less or display-less nodes:
 2. Decide the remote root (project CLAUDE.md > `HPC_DEFAULT_REMOTE_ROOT`).
 3. rsync the project (with excludes), including the full dependency chain.
 4. First deploy only: set up the environment on a compute node (uv sync / conda
-   create), then verify: `ssh "$HPC_HOST" '<remote>/.venv/bin/python -c "import <key_pkg>"'`.
+   create — a first sync is slow, so submit it as a batch job and poll, see §3),
+   then verify: `ssh "$HPC_HOST" '<remote>/.venv/bin/python -c "import <key_pkg>"'`.
 5. Write/adjust the SLURM script → continue in [slurm.md](slurm.md).
 6. After jobs finish: rsync results back, report outcomes honestly
    (COMPLETED/FAILED counts from `sacct`, not just "queue is empty").

@@ -141,8 +141,14 @@ Standard loop skeleton:
    ```
    When the queue drains, immediately classify with `sacct` — COMPLETED vs
    FAILED vs PREEMPTED/TIMEOUT. An empty queue does not mean success.
-3. Retrieve results: `rsync -azP "$QUEST_HOST":<remote>/results/ ./results/`
-   (incremental; safe to re-run).
+3. Retrieve results (create the local destination first — rsync does not create
+   a missing parent directory, and then exits 0 having copied nothing):
+   ```bash
+   mkdir -p ./results && rsync -azP "$QUEST_HOST":<remote>/results/ ./results/ && ls ./results | wc -l
+   ```
+   Incremental and safe to re-run; the trailing count is the check that files
+   actually arrived — never trust a clean exit alone (see deploy.md, "Transfer
+   commands").
 4. Analyze locally → adjust code/parameters → back to 1. Re-run only the missing
    tasks using the idempotent submit pattern (slurm.md, "Idempotent submit
    pattern") — that pattern is what makes the whole loop safely re-entrant.

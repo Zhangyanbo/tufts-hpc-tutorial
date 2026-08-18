@@ -40,8 +40,14 @@ Branch on its output:
   - `HPC_HOST` — ssh target (an alias or `user@host`). Use it everywhere:
     `ssh "$HPC_HOST" ...`, `rsync ... "$HPC_HOST":...`
   - `HPC_USER` — the user's Tufts UTLN
-  - `HPC_DEFAULT_REMOTE_ROOT` — default deployment root (a project's own remote
-    path, if recorded in that project's CLAUDE.md, takes precedence)
+  - `HPC_DEFAULT_REMOTE_ROOT` — default deployment root *on the cluster* (a
+    project's own remote path, if recorded in that project's CLAUDE.md, takes
+    precedence). It is meant to stay a literal `~/...` or `/cluster/...` path.
+    If preflight printed a `WARN:` about it (typically a local-machine path such
+    as `/Users/<me>/...` or `/home/<me>/...`, caused by an unquoted `~` in the
+    config expanding on the local side), **do not deploy to that value**: fix
+    the config (quote it: `HPC_DEFAULT_REMOTE_ROOT="~/research"`) or use an
+    explicit cluster path.
   - `HPC_RESEARCH_DIR` — research-storage path (may be empty = user has no lab
     storage yet; warn before placing large data anywhere)
 - `NO_CONFIG` — first use on this machine; run "Guided setup" below.
@@ -61,7 +67,9 @@ Branch on its output:
 3. Test passwordless login:
    `ssh -o BatchMode=yes -o ConnectTimeout=10 <host> 'echo OK && hostname'`.
 4. On success, write `~/.config/tufts-hpc/config` (template in the header of
-   `scripts/preflight.sh`) and `chmod 600` it. Also probe for research storage:
+   `scripts/preflight.sh`) and `chmod 600` it. Quote any `~` in path values
+   (`HPC_DEFAULT_REMOTE_ROOT="~/research"`) — the file is `source`d locally and
+   an unquoted `~` would silently become the local home. Also probe for research storage:
    `ssh <host> 'ls -d /cluster/tufts/*/$USER 2>/dev/null'` and record it in
    `HPC_RESEARCH_DIR` if present.
 5. On failure, follow NO_PASSWORDLESS above; do not write `HPC_PASSWORDLESS=yes`.
@@ -144,8 +152,14 @@ Standard loop skeleton:
    ```
    When the queue drains, immediately classify with `sacct` — COMPLETED vs
    FAILED vs PREEMPTED. An empty queue does not mean success.
-3. Retrieve results: `rsync -azP "$HPC_HOST":<remote>/results/ ./results/`
-   (incremental; safe to re-run).
+3. Retrieve results (create the local destination first — rsync does not create
+   a missing parent directory, and then exits 0 having copied nothing):
+   ```bash
+   mkdir -p ./results && rsync -azP "$HPC_HOST":<remote>/results/ ./results/ && ls ./results | wc -l
+   ```
+   Incremental and safe to re-run; the trailing count is the check that files
+   actually arrived — never trust a clean exit alone (see deploy.md, "Transfer
+   commands").
 4. Analyze locally → adjust code/parameters → back to 1. Re-run only the missing
    tasks using the idempotent submit pattern (slurm.md, "Idempotent submit
    pattern") — that pattern is what makes the whole loop safely re-entrant.

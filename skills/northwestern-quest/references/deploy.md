@@ -46,9 +46,20 @@ a queue wait. Before any submission:
 rsync -azP --exclude '.git' --exclude '.venv' --exclude '__pycache__' \
     ./project/ "$QUEST_HOST":"$QUEST_ALLOCATION_ROOT"/project/
 
-# Download results
+# Download results (mkdir -p first; verify the count afterwards — see below)
+mkdir -p ./results
 rsync -azP "$QUEST_HOST":"$QUEST_ALLOCATION_ROOT"/project/results/ ./results/
+ls ./results | wc -l
 ```
+
+Two rsync pitfalls when **downloading**: (1) rsync does not create a missing
+*parent* directory on the local side — it transfers nothing and may still exit
+0, so `mkdir -p` the destination first (`--mkpath` does the same but only exists
+in rsync ≥ 3.2.3; some clients, e.g. macOS's bundled openrsync, lack it — `mkdir
+-p` works everywhere); (2) an empty pull is easy to overlook, especially when
+rsync's output is being filtered to hide ssh banner noise — always confirm with a
+count (`ls <dst> | wc -l`, or `find <dst> -type f | wc -l`) rather than trusting a
+clean exit.
 
 `scp` is fine for a handful of files. For code, prefer syncing through git
 (push locally → pull on Quest) so both sides can be verified with
@@ -77,6 +88,20 @@ project code, and it's the workflow most PI groups on Quest already expect.
   concurrent job fan-out — many concurrent syncs each downloading packages can
   blow the storage quota or thrash shared filesystem IO. Sync once, before
   submitting the batch.
+- **A first-time sync is slow — run it as a job you can poll, not inline under
+  a short client timeout.** Materializing a fresh env with `torch` and friends
+  is a multi-GB download plus unpack that takes several minutes — longer than a
+  typical command timeout (~2 min). Submit it as a small batch job
+  (`sbatch --wrap "cd <remote> && <load module> && uv sync"` with the same
+  partition/account flags a real job would use, an `-o uv-sync-%j.out` log,
+  and ~1 hour of wall time), poll it like any other job, then verify the env
+  imports work. Inline `srun` is fine for quick re-syncs after a small
+  dependency change (a cache hit finishes in seconds).
+- **A killed local `ssh` does not necessarily kill the remote job.** If the
+  client times out or disconnects mid-sync, the remote work may keep running
+  and complete. Don't assume it failed: re-check (`squeue --me`; does
+  `.venv/bin/python -c "import <key_pkg>"` work?) before re-running. `uv sync`
+  is idempotent, so a redundant re-run is harmless — just wasteful.
 - In SLURM scripts, invoke `.venv/bin/python` directly instead of `uv run`
   where many jobs may run concurrently (avoids repeated cache-resolution
   overhead under concurrency).

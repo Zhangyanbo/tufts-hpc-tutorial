@@ -166,10 +166,15 @@ Standard loop skeleton:
    Then immediately classify with `runai list jobs` / `runai describe job` —
    Succeeded vs Failed vs still-Pending. An empty "Running" count does not by
    itself mean success.
-3. Retrieve results: `rsync -azP "$HAAS_HOST":<PVC-path>/results/ ./results/`
-   (incremental; safe to re-run) — assumes SSH access to a path that mounts
-   the same PVC, e.g. the control-plane host or an interactive pod's exposed
-   path.
+3. Retrieve results (create the local destination first — rsync does not create
+   a missing parent directory, and then exits 0 having copied nothing):
+   ```bash
+   mkdir -p ./results && rsync -azP "$HAAS_HOST":<PVC-path>/results/ ./results/ && ls ./results | wc -l
+   ```
+   Incremental and safe to re-run; the trailing count is the check that files
+   actually arrived — never trust a clean exit alone. Assumes SSH access to a
+   path that mounts the same PVC, e.g. the control-plane host or an interactive
+   pod's exposed path.
 4. Analyze locally → adjust code/parameters → back to 1. Re-run only the
    missing tasks using the idempotent submit pattern (runai.md, "Idempotent
    job-matrix submission") — that pattern is what makes the whole loop safely
