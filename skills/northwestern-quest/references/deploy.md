@@ -88,6 +88,37 @@ project code, and it's the workflow most PI groups on Quest already expect.
   concurrent job fan-out — many concurrent syncs each downloading packages can
   blow the storage quota or thrash shared filesystem IO. Sync once, before
   submitting the batch.
+- **Before a first sync, check what the cluster already has — and pin to it.**
+  The dominant cost of a fresh sync is PyTorch, and it is usually already on the
+  cluster from earlier work; the slow part is materializing a multi-GB package
+  into a new `.venv`, not only downloading it. Look before installing: the uv
+  wheel cache lists cached builds by version + Python ABI + platform
+  (`ls "${UV_CACHE_DIR:-$HOME/.cache/uv}"/wheels-v*/pypi/torch/`, e.g.
+  `2.11.0-cp311-cp311-manylinux_2_28_x86_64`), and other projects' `.venv`s show
+  what has already worked here
+  (`ls <other-project>/.venv/lib/python*/site-packages | grep -i '^torch-.*dist-info'`).
+  - If the project does **not** pin torch, pin it (in `pyproject.toml`, then
+    `uv lock` locally, then transfer both files) to a version that is already
+    cached — matching the Python minor version too, since the cache key
+    includes it. Chasing the newest release forces a fresh multi-GB fetch for
+    no benefit; a cached build installs in seconds. If the project already pins
+    a specific torch, respect that pin.
+  - "Reuse" means letting `uv sync` hit the cache. Never point a project at
+    another project's `.venv`, or copy one over. Cluster-provided modules and
+    existing conda envs are the equivalent check for non-uv projects.
+  - For CPU-only jobs a CPU-only torch build is far smaller and installs faster
+    — in `pyproject.toml`:
+    ```toml
+    [[tool.uv.index]]
+    name = "pytorch-cpu"
+    url = "https://download.pytorch.org/whl/cpu"
+    explicit = true
+
+    [tool.uv.sources]
+    torch = { index = "pytorch-cpu" }
+    ```
+    But if a CUDA build is already cached, reusing it beats downloading a CPU
+    build fresh.
 - **A first-time sync is slow — run it as a job you can poll, not inline under
   a short client timeout.** Materializing a fresh env with `torch` and friends
   is a multi-GB download plus unpack that takes several minutes — longer than a

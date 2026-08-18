@@ -15,9 +15,13 @@ Everything here assumes preflight passed and `HPC_HOST` is loaded from
   tts-research@tufts.edu to request it.
 - Home filling up is the #1 silent failure: writes get blocked cluster-wide for
   the user. Check `quota -s` before and after large installs or transfers.
-- Cache cleanup commands (safe, re-downloadable): `rm -rf ~/.cache/uv`,
-  `rm -rf ~/.cache/pip`, `conda clean --all -y`. Bulk deletes of big trees are
-  heavy IO — run them on a compute node (see SKILL.md red line #1).
+- Cache cleanup (re-downloadable, so safe — but not free): `rm -rf ~/.cache/pip`,
+  `conda clean --all -y`. Treat `~/.cache/uv` with more care: it typically holds
+  multi-GB PyTorch builds that turn every later `uv sync` into a seconds-long
+  cache hit instead of a fresh multi-GB fetch (§3, "check what the cluster
+  already has"). Only clear it when quota actually forces you to, and prefer
+  `uv cache prune` (drops unreachable entries) over `rm -rf`. Bulk deletes of big
+  trees are heavy IO — run them on a compute node (see SKILL.md red line #1).
 - Per-project remote roots: record each project's remote path in that project's
   CLAUDE.md the first time you deploy it. Note that local and remote directory
   names may differ (e.g. a local `deploy/` staging dir maps onto the remote
@@ -78,6 +82,44 @@ suggest Globus to the user rather than tying up a login node for hours.
 - Run `uv sync` **on a compute node**, not the login node, and **never inside an
   array job** — hundreds of concurrent syncs each downloading packages will blow
   the storage quota instantly. Sync once, before submitting.
+- **Before a first sync, check what the cluster already has — and pin to it.**
+  The dominant cost of a fresh sync is PyTorch, and it is usually already on the
+  cluster from earlier work; the slow part is materializing a multi-GB package
+  into a new `.venv`, not only downloading it. Look before installing:
+  ```bash
+  ssh "$HPC_HOST" 'ls ~/.cache/uv/wheels-v*/pypi/torch/ 2>/dev/null; echo ---; \
+      for v in ~/*/.venv ~/research/*/.venv; do [ -d "$v" ] && \
+      echo "$v: $(ls $v/lib/python*/site-packages 2>/dev/null | grep -i "^torch-.*dist-info")"; done'
+  ```
+  The uv wheel cache lists cached torch builds by version + Python ABI +
+  platform (e.g. `2.11.0-cp311-cp311-manylinux_2_28_x86_64`); other projects'
+  `.venv`s show which versions have already worked on this cluster.
+  - If the project does **not** pin torch, pin it (in `pyproject.toml`, then
+    `uv lock` locally, then transfer both files) to a version that is already
+    cached — matching the Python minor version too, since the cache key
+    includes it. Chasing the newest release forces a fresh multi-GB fetch for
+    no benefit; a recent-enough cached build installs from cache in seconds.
+    If the project already pins a specific torch, respect that pin — this is
+    about choosing defaults, not overriding requirements.
+  - "Reuse" means letting `uv sync` hit the cache. Never point a project at
+    another project's `.venv`, or copy one over.
+  - For conda/module-based workflows the cluster also ships prebuilt stacks
+    (`module avail pytorch` → e.g. `pytorch/2.8.0-cuda12.9-cudnn9`) and the
+    user's existing conda envs (`conda env list`) — a uv `.venv` cannot consume
+    those, but a non-uv project can.
+  - For CPU-only jobs (e.g. a CPU array on `batch`) a CPU-only torch build is
+    far smaller and installs faster — in `pyproject.toml`:
+    ```toml
+    [[tool.uv.index]]
+    name = "pytorch-cpu"
+    url = "https://download.pytorch.org/whl/cpu"
+    explicit = true
+
+    [tool.uv.sources]
+    torch = { index = "pytorch-cpu" }
+    ```
+    Caveat: if a CUDA build is already cached, reusing it beats downloading a
+    CPU build fresh.
 - **A first-time sync is slow — submit it as a batch job, don't run it inline.**
   Materializing a fresh env with `torch` and friends is a multi-GB download plus
   unpack that takes several minutes — longer than a typical command timeout
