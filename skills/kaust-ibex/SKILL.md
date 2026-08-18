@@ -123,6 +123,9 @@ more memory, `TIMEOUT` → more time, `NODE_FAIL`/`PREEMPTED` → just resubmit)
   [references/slurm.md](references/slurm.md) first.
 - Both at once (the common "run X on Ibex") → read both, execute in
   deploy → slurm order.
+- **Something in this skill turned out wrong or missing, or the user says
+  "file that as an issue"** → §7 (draft an issue for the skill's repository;
+  file only after the user confirms).
 
 ## 4. Using Ibex inside a loop (submit → wait → retrieve → iterate)
 
@@ -182,3 +185,39 @@ or a specific network is the user's local SSH client configuration, entirely
 outside the skill's operational scope. Check current KAUST IT documentation
 for the up-to-date VPN/SSH requirements, since these evolve independently of
 this skill.
+
+## 7. Reporting problems with this skill
+
+This skill lives in the public repository <https://github.com/Zhangyanbo/hpc-skills>
+(directory `skills/kaust-ibex/`) and is maintained from real usage: when
+something in it turns out to be wrong or missing, that is worth an issue at
+<https://github.com/Zhangyanbo/hpc-skills/issues>. Typical triggers, noticed while doing a task:
+
+- a documented command failed or behaved differently from what the skill says
+  (wrong module name, flag, path, limit);
+- a cluster fact here is stale (partition limits, quotas, hostnames, tool
+  versions);
+- a gap that caused an avoidable detour — something you had to discover the
+  hard way that the skill should have said up front.
+
+Procedure:
+
+1. Finish the user's task first; collect evidence as you go (the exact
+   command, its actual output / exit code, the skill file and section that
+   was wrong or silent).
+2. Draft the issue in English: title `kaust-ibex: <one-line symptom>`; body with
+   which file/section, what the skill says, what actually happened,
+   cluster-side evidence, and a suggested fix. Concise and concrete.
+3. **De-sensitize the text — the repository is public.** No usernames /
+   username, ssh aliases, jump-host details, personal or lab paths: write
+   `<username>`, `$IBEX_HOST`, `/ibex/user/<username>/...` instead. Job IDs and version numbers
+   are fine.
+4. **Show the draft to the user and file it only with their confirmation**
+   (opening an issue is a public action):
+   ```bash
+   gh issue create --repo Zhangyanbo/hpc-skills --title "<title>" --body-file <draft.md>
+   ```
+   If `gh` is unavailable or the user prefers, hand them the draft to post
+   themselves.
+
+Fixes are also welcome as pull requests (see the repository README).

@@ -53,6 +53,10 @@ These skills treat cluster policy as their highest priority. They are built to *
 - Destructive actions (bulk deletes, cancelling jobs) always ask you first.
 - Your credentials never leave your machine, and never enter this repository.
 
+## Feedback: something wrong or missing?
+
+These skills are maintained from real usage. If a command in a skill fails, a cluster fact is stale, or a gap cost you a detour, please [open an issue](https://github.com/Zhangyanbo/hpc-skills/issues): say which skill and section, what it says, what actually happened, and (if you know) the fix. Keep issue text de-sensitized — no usernames, host aliases, or personal paths; the repository is public. Each skill also tells the agent to offer drafting such an issue when it hits a problem mid-task, so you can simply say "file that as an issue" and confirm the draft.
+
 ## Contributing: add your school
 
 Contributions are very welcome! If you've figured out your own cluster's quirks, turn them into a skill so everyone at your school (and their agents) can benefit:
